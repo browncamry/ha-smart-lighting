@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ha-smart-lighting"
+version = "0.1.0"
+description = "Home Assistant custom integration for adaptive Philips Hue lighting driven by real-time solar PV generation, weather conditions, hourly weather forecasts, and circadian sun elevation."
+readme = "README.md"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+pythonpath = ["."]

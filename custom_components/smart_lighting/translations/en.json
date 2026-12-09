@@ -1,0 +1,129 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Smart Weather Lighting — Lights & Sensors",
+        "description": "Select the Hue lights (or rooms/zones) to manage along with your weather entity and real-time solar PV power sensor.",
+        "data": {
+          "name": "Zone or Controller Name",
+          "target_lights": "Hue Lights / Light Groups",
+          "weather_entity": "Weather Entity (current + hourly forecast)",
+          "pv_power_sensor": "Real-Time Solar PV Power Sensor (W or kW)",
+          "pv_peak_kw": "Solar PV Rated Peak Capacity (kW)",
+          "sun_entity": "Sun Entity"
+        }
+      },
+      "curves": {
+        "title": "Daylight Compensation & Circadian Curves",
+        "description": "Configure how bright and cool/warm your lights should be on sunny days (high PV), overcast/rainy days (low PV), evenings, and late at night.",
+        "data": {
+          "sunny_day_brightness_pct": "Sunny Day Brightness (High PV / Clear Sky)",
+          "overcast_day_brightness_pct": "Overcast / Rainy Day Brightness (Low PV Boost)",
+          "evening_brightness_pct": "Evening Brightness (After Sunset)",
+          "night_brightness_pct": "Late-Night Brightness",
+          "sunny_day_kelvin": "Sunny Day Color Temperature",
+          "overcast_day_kelvin": "Overcast Day Color Temperature",
+          "evening_kelvin": "Evening Color Temperature",
+          "night_kelvin": "Late-Night Color Temperature",
+          "min_brightness_pct": "Minimum Allowed Brightness",
+          "max_brightness_pct": "Maximum Allowed Brightness"
+        }
+      },
+      "behavior": {
+        "title": "Refresh Rate, Hue Transitions & Overrides",
+        "description": "Tune fast 1-minute updates, smooth Hue transitions, PV vs weather weighting, manual override behavior, and late-night dimming.",
+        "data": {
+          "scan_interval_seconds": "Refresh Interval (seconds)",
+          "transition_seconds": "Periodic Smooth Transition (seconds)",
+          "turn_on_transition_seconds": "Turn-On Adaptation Transition (seconds)",
+          "pv_weight_pct": "Real-Time PV Weight vs Weather Forecast (%)",
+          "forecast_lookahead_hours": "Hourly Forecast Lookahead (hours)",
+          "smoothing_alpha": "Cloud Flicker Smoothing Factor (0.1 smooth - 1.0 instant)",
+          "pv_peak_elevation_deg": "Solar Elevation for Full PV Capacity (degrees)",
+          "full_day_elevation_deg": "Solar Elevation for Full Daytime Curve (degrees)",
+          "manual_override_timeout_min": "Manual Override Auto-Resume Timeout (0 = until off & back on)",
+          "adapt_on_turn_on": "Immediately adapt lights when turned on",
+          "respect_color_scenes": "Pause auto-control when a Hue color scene is activated",
+          "evening_schedule_enabled": "Enable time-of-day evening warm-down (even on late summer sunsets)",
+          "evening_start": "Evening Warm-Down Start Time",
+          "evening_ramp_minutes": "Evening Warm-Down Ramp Duration (minutes)",
+          "night_mode_enabled": "Enable late-night dimming window",
+          "night_start": "Late-Night Start Time",
+          "night_end": "Late-Night End Time",
+          "night_ramp_minutes": "Late-Night Smooth Ramp Duration (minutes)",
+          "dry_run": "Dry Run Mode (log planned updates without changing lights)"
+        }
+      }
+    },
+    "error": {
+      "no_lights_selected": "Please select at least one Hue light or light group.",
+      "min_greater_than_max": "Minimum brightness cannot be greater than maximum brightness."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configure Smart Weather Lighting",
+        "menu_options": {
+          "sources": "Lights, Weather & PV Sensors",
+          "curves": "Brightness & Color Temperature Curves",
+          "behavior": "Refresh Rate, Transitions & Overrides"
+        }
+      },
+      "sources": {
+        "title": "Lights, Weather & PV Sensors",
+        "data": {
+          "name": "Zone or Controller Name",
+          "target_lights": "Hue Lights / Light Groups",
+          "weather_entity": "Weather Entity (current + hourly forecast)",
+          "pv_power_sensor": "Real-Time Solar PV Power Sensor (W or kW)",
+          "pv_peak_kw": "Solar PV Rated Peak Capacity (kW)",
+          "sun_entity": "Sun Entity"
+        }
+      },
+      "curves": {
+        "title": "Brightness & Color Temperature Curves",
+        "data": {
+          "sunny_day_brightness_pct": "Sunny Day Brightness (High PV / Clear Sky)",
+          "overcast_day_brightness_pct": "Overcast / Rainy Day Brightness (Low PV Boost)",
+          "evening_brightness_pct": "Evening Brightness (After Sunset)",
+          "night_brightness_pct": "Late-Night Brightness",
+          "sunny_day_kelvin": "Sunny Day Color Temperature",
+          "overcast_day_kelvin": "Overcast Day Color Temperature",
+          "evening_kelvin": "Evening Color Temperature",
+          "night_kelvin": "Late-Night Color Temperature",
+          "min_brightness_pct": "Minimum Allowed Brightness",
+          "max_brightness_pct": "Maximum Allowed Brightness"
+        }
+      },
+      "behavior": {
+        "title": "Refresh Rate, Transitions & Overrides",
+        "data": {
+          "scan_interval_seconds": "Refresh Interval (seconds)",
+          "transition_seconds": "Periodic Smooth Transition (seconds)",
+          "turn_on_transition_seconds": "Turn-On Adaptation Transition (seconds)",
+          "pv_weight_pct": "Real-Time PV Weight vs Weather Forecast (%)",
+          "forecast_lookahead_hours": "Hourly Forecast Lookahead (hours)",
+          "smoothing_alpha": "Cloud Flicker Smoothing Factor (0.1 smooth - 1.0 instant)",
+          "pv_peak_elevation_deg": "Solar Elevation for Full PV Capacity (degrees)",
+          "full_day_elevation_deg": "Solar Elevation for Full Daytime Curve (degrees)",
+          "manual_override_timeout_min": "Manual Override Auto-Resume Timeout (0 = until off & back on)",
+          "adapt_on_turn_on": "Immediately adapt lights when turned on",
+          "respect_color_scenes": "Pause auto-control when a Hue color scene is activated",
+          "evening_schedule_enabled": "Enable time-of-day evening warm-down (even on late summer sunsets)",
+          "evening_start": "Evening Warm-Down Start Time",
+          "evening_ramp_minutes": "Evening Warm-Down Ramp Duration (minutes)",
+          "night_mode_enabled": "Enable late-night dimming window",
+          "night_start": "Late-Night Start Time",
+          "night_end": "Late-Night End Time",
+          "night_ramp_minutes": "Late-Night Smooth Ramp Duration (minutes)",
+          "dry_run": "Dry Run Mode (log planned updates without changing lights)"
+        }
+      }
+    },
+    "error": {
+      "no_lights_selected": "Please select at least one Hue light or light group.",
+      "min_greater_than_max": "Minimum brightness cannot be greater than maximum brightness."
+    }
+  }
+}

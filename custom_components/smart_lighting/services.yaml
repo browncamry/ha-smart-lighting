@@ -1,0 +1,37 @@
+force_evaluate:
+  name: Force evaluate and apply
+  description: Immediately re-evaluate weather, hourly forecast, PV generation, and sun elevation and apply the target brightness and color temperature to all active, non-overridden Hue lights.
+
+reset_override:
+  name: Reset manual override
+  description: Clear manual override pause for a specific light (or all managed lights if entity_id is omitted) and immediately smoothly re-adapt it.
+  fields:
+    entity_id:
+      name: Light entity ID
+      description: Optional light entity ID to resume. Omit to reset all overridden lights.
+      required: false
+      selector:
+        entity:
+          domain: light
+
+pause_light:
+  name: Pause automatic control for light
+  description: Manually pause automatic brightness and color temperature updates for a specific light until it is turned off and back on (or until the optional timeout expires).
+  fields:
+    entity_id:
+      name: Light entity ID
+      description: Managed light entity ID to pause.
+      required: true
+      selector:
+        entity:
+          domain: light
+    minutes:
+      name: Pause duration (minutes)
+      description: Optional pause timeout in minutes. Set to 0 or omit to stay paused until the light is turned off and back on.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 720
+          step: 15
+          unit_of_measurement: min
