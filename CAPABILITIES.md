@@ -31,6 +31,7 @@
 - `Late-Night Dimming`
 
 ### Number Controls (Persisted Across Restarts)
+- `Brightness Level` (`1` to `5`, step `1` — gradual brightness multiplier: `1 = 1.00×`, `2 = 1.25×`, `3 = 1.50×`, `4 = 1.75×`, `5 = 2.00×`, clamped to max brightness; **automatically resets back to `1` every morning at `03:00` local time**, including across HA restarts)
 - `Brightness Offset` (`-30%` to `+30%`)
 - `Color Temp Offset` (`-1000 K` to `+1000 K`)
 - `PV Generation Weight` (`0%` to `100%`)

@@ -16,6 +16,7 @@ cards:
           - entity: switch.smart_weather_lighting_adapt_on_turn_on
           - entity: switch.smart_weather_lighting_late_night_dimming
           - entity: switch.smart_weather_lighting_dry_run_mode
+          - entity: number.smart_weather_lighting_brightness_level
           - entity: number.smart_weather_lighting_brightness_offset
           - entity: number.smart_weather_lighting_color_temp_offset
           - entity: number.smart_weather_lighting_pv_generation_weight

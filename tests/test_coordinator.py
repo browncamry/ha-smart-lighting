@@ -380,3 +380,58 @@ async def test_forecast_caching_and_dry_run_and_persistence() -> None:
     assert coord2.color_temp_offset_kelvin == -300
     assert coord2.pv_weight_pct == 80.0
     assert coord2.dry_run is True
+
+
+@pytest.mark.asyncio
+async def test_brightness_level_multiplier_and_daily_3am_reset() -> None:
+    global _CURRENT_TIME
+    _CURRENT_TIME = datetime(2026, 12, 21, 22, 30, 0)
+
+    hass, coord = _make_hass_and_coordinator(lights=["light.hue_living_1"])
+    hass.states.set(
+        "light.hue_living_1",
+        "on",
+        {
+            "brightness": 80,
+            "color_temp_kelvin": 2400,
+            "supported_color_modes": ["color_temp"],
+            "color_mode": "color_temp",
+        },
+    )
+    await coord.async_config_entry_first_refresh()
+    coord.async_start_listeners()
+
+    # Evening/night base -> bump brightness level to 4 (1.75x) at 22:30
+    await coord.async_set_brightness_level(4)
+    assert coord.brightness_level == 4
+    assert coord.data.diagnostics["brightness_level"] == 4
+    assert coord.data.diagnostics["brightness_multiplier"] == 1.75
+
+    # At 01:30 next morning (still before 03:00) -> MUST stay at level 4
+    _CURRENT_TIME = datetime(2026, 12, 22, 1, 30, 0)
+    await coord.async_request_refresh()
+    assert coord.brightness_level == 4
+
+    # At 03:00:00 -> scheduled 3am listener fires and resets back to 1 (1.0x)
+    _CURRENT_TIME = datetime(2026, 12, 22, 3, 0, 0)
+    assert len(hass.time_change_listeners) == 1
+    spec, callback_fn = hass.time_change_listeners[0]
+    assert spec == {"hour": 3, "minute": 0, "second": 0}
+    callback_fn(_CURRENT_TIME)
+    await hass.async_block_till_done()
+
+    assert coord.brightness_level == 1
+    assert coord.data.diagnostics["brightness_level"] == 1
+    assert coord.data.diagnostics["brightness_multiplier"] == 1.0
+
+    # Verify missed-3am reboot recovery: user sets level 3 at 21:00, HA reboots at 03:15 next day
+    _CURRENT_TIME = datetime(2026, 12, 22, 21, 0, 0)
+    await coord.async_set_brightness_level(3)
+    assert coord.brightness_level == 3
+
+    _CURRENT_TIME = datetime(2026, 12, 23, 3, 15, 0)
+    coord_after_reboot = SmartLightingCoordinator(hass, coord.entry)
+    await coord_after_reboot.async_load_persisted_state()
+    assert coord_after_reboot.brightness_level == 1
+
+    coord.async_stop_listeners()

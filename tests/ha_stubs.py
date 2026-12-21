@@ -105,6 +105,7 @@ class FakeHass:
         self.services = FakeServiceRegistry()
         self.data: dict[str, Any] = {}
         self.storage: dict[str, Any] = {}
+        self.time_change_listeners: list[tuple[dict[str, Any], Callable[[datetime], Any]]] = []
         self._tasks: list[asyncio.Task[Any]] = []
 
     def async_create_task(self, coro: Any) -> asyncio.Task[Any]:
@@ -181,7 +182,25 @@ def install_ha_stubs(now_fn: Any | None = None) -> None:
     ) -> Callable[[], None]:
         return hass.states.add_listener(entity_ids, action)
 
+    def _track_time_change(
+        hass: FakeHass,
+        action: Callable[[datetime], Any],
+        hour: int | None = None,
+        minute: int | None = None,
+        second: int | None = None,
+    ) -> Callable[[], None]:
+        spec = {"hour": hour, "minute": minute, "second": second}
+        entry = (spec, action)
+        hass.time_change_listeners.append(entry)
+
+        def _unsub() -> None:
+            if entry in hass.time_change_listeners:
+                hass.time_change_listeners.remove(entry)
+
+        return _unsub
+
     event_mod.async_track_state_change_event = _track_state_change_event
+    event_mod.async_track_time_change = _track_time_change
     sys.modules["homeassistant.helpers.event"] = event_mod
 
     coord_mod = types.ModuleType("homeassistant.helpers.update_coordinator")

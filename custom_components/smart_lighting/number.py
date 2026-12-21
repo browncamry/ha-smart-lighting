@@ -13,7 +13,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, VERSION
+from .const import DOMAIN, MAX_BRIGHTNESS_LEVEL, MIN_BRIGHTNESS_LEVEL, VERSION
 from .coordinator import SmartLightingCoordinator
 
 
@@ -26,6 +26,17 @@ class SmartLightingNumberDescription(NumberEntityDescription):
 
 
 NUMBERS: tuple[SmartLightingNumberDescription, ...] = (
+    SmartLightingNumberDescription(
+        key="brightness_level",
+        name="Brightness Level",
+        icon="mdi:brightness-7",
+        native_min_value=MIN_BRIGHTNESS_LEVEL,
+        native_max_value=MAX_BRIGHTNESS_LEVEL,
+        native_step=1,
+        mode=NumberMode.SLIDER,
+        get_fn=lambda c: float(c.brightness_level),
+        set_fn=lambda c, v: c.async_set_brightness_level(int(round(v))),
+    ),
     SmartLightingNumberDescription(
         key="brightness_offset",
         name="Brightness Offset",

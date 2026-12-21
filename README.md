@@ -19,7 +19,7 @@ A Home Assistant custom integration for **Philips Hue** (and any Home Assistant 
 | **Evening** (After Sunset or `19:30+`) | Evening / Night | `65%` | `2400 K` (cozy warm Hue glow) |
 | **Late Night** (Default `22:00–06:30`, 30m ramp) | Night | `25%` | `2100 K` (ultra-warm candlelight glow) |
 
-All brightness percentages, Kelvin anchors, schedules, transition speeds, and PV vs. weather weights are fully configurable in the Home Assistant UI — and you can create **multiple instances** (e.g., *Living Room*, *Home Office*, *Bedroom*) with different targets!
+All brightness percentages, Kelvin anchors, schedules, transition speeds, and PV vs. weather weights are fully configurable in the Home Assistant UI — and you can create **multiple instances** (e.g., *Living Room*, *Home Office*, *Bedroom*) with different targets! You also get a live **Brightness Level** (`1–5`) multiplier slider (`1 = 1.00×`, `2 = 1.25×`, `3 = 1.50×`, `4 = 1.75×`, `5 = 2.00×`) that automatically resets back to `1` every morning at **3:00 AM**.
 
 ## Hue-Friendly Control Guarantees
 

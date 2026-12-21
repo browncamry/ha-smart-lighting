@@ -7,7 +7,10 @@ import math
 from typing import Any
 
 from .const import (
+    BRIGHTNESS_LEVEL_STEP_MULTIPLIER,
     DEFAULT_TWILIGHT_ELEVATION_DEG,
+    MAX_BRIGHTNESS_LEVEL,
+    MIN_BRIGHTNESS_LEVEL,
     OVERCAST_BOOST_CLARITY_THRESHOLD,
     WEATHER_CONDITION_CLARITY,
     LightingPhase,
@@ -20,6 +23,12 @@ from .models import (
     LightingSnapshot,
     LightState,
 )
+
+
+def brightness_level_to_multiplier(level: int) -> float:
+    """Map brightness level 1..5 to a gradual multiplier (1.00x..2.00x)."""
+    clamped = int(_clamp(float(level), float(MIN_BRIGHTNESS_LEVEL), float(MAX_BRIGHTNESS_LEVEL)))
+    return round(1.0 + (clamped - 1) * BRIGHTNESS_LEVEL_STEP_MULTIPLIER, 2)
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -382,9 +391,18 @@ class SmartLightingEngine:
             night_factor,
         )
         raw_target_brightness = _lerp(base_evening_brightness, day_brightness, daylight_factor)
+        clamped_level = int(
+            _clamp(
+                float(config.brightness_level),
+                float(MIN_BRIGHTNESS_LEVEL),
+                float(MAX_BRIGHTNESS_LEVEL),
+            )
+        )
+        brightness_multiplier = brightness_level_to_multiplier(clamped_level)
+        scaled_brightness = raw_target_brightness * brightness_multiplier
         target_brightness_pct = round(
             _clamp(
-                raw_target_brightness + config.brightness_offset_pct,
+                scaled_brightness + config.brightness_offset_pct,
                 config.min_brightness_pct,
                 config.max_brightness_pct,
             )
@@ -443,6 +461,8 @@ class SmartLightingEngine:
             target_brightness_pct=target_brightness_pct,
             target_kelvin=target_kelvin,
             overcast_boost=overcast_boost_active,
+            brightness_level=clamped_level,
+            brightness_multiplier=brightness_multiplier,
         )
 
         diagnostics: dict[str, Any] = {
@@ -452,6 +472,8 @@ class SmartLightingEngine:
             "clock_evening_factor": round(clock_evening_factor, 3),
             "daylight_factor": round(daylight_factor, 3),
             "night_factor": round(night_factor, 3),
+            "brightness_level": clamped_level,
+            "brightness_multiplier": brightness_multiplier,
             "raw_sky_clarity_pct": round(raw_sky_clarity * 100.0, 1),
             "sky_clarity_pct": round(smoothed_sky_clarity * 100.0, 1),
             "pv_power_kw": round(snapshot.pv_power_kw, 3) if snapshot.pv_power_kw is not None else None,
@@ -585,6 +607,8 @@ def _build_reason(
     target_brightness_pct: int,
     target_kelvin: int,
     overcast_boost: bool,
+    brightness_level: int = 1,
+    brightness_multiplier: float = 1.0,
 ) -> str:
     parts = [f"Phase={phase.value}", f"sun={sun_elev:.1f}°", f"clarity={sky_clarity * 100:.0f}%"]
     if pv_clarity is not None:
@@ -595,5 +619,7 @@ def _build_reason(
         parts.append(f"forecast={forecast_clarity * 100:.0f}%")
     if overcast_boost:
         parts.append("overcast_boost=ON")
+    if brightness_level > 1:
+        parts.append(f"level={brightness_level} ({brightness_multiplier:.2f}x)")
     parts.append(f"target={target_brightness_pct}% @ {target_kelvin}K")
     return ", ".join(parts)

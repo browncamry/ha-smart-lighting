@@ -8,6 +8,7 @@ from typing import Any
 
 from .const import (
     DEFAULT_ADAPT_ON_TURN_ON,
+    DEFAULT_BRIGHTNESS_LEVEL,
     DEFAULT_BRIGHTNESS_OFFSET_PCT,
     DEFAULT_BRIGHTNESS_TOLERANCE,
     DEFAULT_COLOR_TEMP_OFFSET_KELVIN,
@@ -127,6 +128,7 @@ class LightingConfig:
     night_end: time = field(default_factory=lambda: parse_hhmm(DEFAULT_NIGHT_END))
     night_ramp_minutes: int = DEFAULT_NIGHT_RAMP_MINUTES
 
+    brightness_level: int = DEFAULT_BRIGHTNESS_LEVEL
     brightness_offset_pct: float = DEFAULT_BRIGHTNESS_OFFSET_PCT
     color_temp_offset_kelvin: int = DEFAULT_COLOR_TEMP_OFFSET_KELVIN
 

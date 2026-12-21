@@ -10,14 +10,19 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.event import (
+    async_track_state_change_event,
+    async_track_time_change,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    BRIGHTNESS_LEVEL_RESET_HOUR,
     CONF_ADAPT_ON_TURN_ON,
     CONF_AUTOMATION_ENABLED,
+    CONF_BRIGHTNESS_LEVEL,
     CONF_BRIGHTNESS_OFFSET_PCT,
     CONF_BRIGHTNESS_TOLERANCE,
     CONF_COLOR_TEMP_OFFSET_KELVIN,
@@ -60,6 +65,7 @@ from .const import (
     CONF_WEATHER_ENTITY,
     DEFAULT_ADAPT_ON_TURN_ON,
     DEFAULT_AUTOMATION_ENABLED,
+    DEFAULT_BRIGHTNESS_LEVEL,
     DEFAULT_BRIGHTNESS_OFFSET_PCT,
     DEFAULT_BRIGHTNESS_TOLERANCE,
     DEFAULT_COLOR_TEMP_OFFSET_KELVIN,
@@ -98,6 +104,8 @@ from .const import (
     DEFAULT_TRANSITION_SECONDS,
     DEFAULT_TURN_ON_TRANSITION_SECONDS,
     DOMAIN,
+    MAX_BRIGHTNESS_LEVEL,
+    MIN_BRIGHTNESS_LEVEL,
     OVERRIDE_GRACE_BUFFER_SECONDS,
     WEATHER_FORECAST_CACHE_MINUTES,
 )
@@ -181,6 +189,14 @@ class SmartLightingCoordinator(DataUpdateCoordinator[LightingDecision]):
         self._night_mode_enabled: bool = bool(
             self._get_setting(CONF_NIGHT_MODE_ENABLED, DEFAULT_NIGHT_MODE_ENABLED)
         )
+        self._brightness_level: int = max(
+            MIN_BRIGHTNESS_LEVEL,
+            min(
+                MAX_BRIGHTNESS_LEVEL,
+                int(self._get_setting(CONF_BRIGHTNESS_LEVEL, DEFAULT_BRIGHTNESS_LEVEL)),
+            ),
+        )
+        self._last_brightness_level_reset_date: str | None = _reset_boundary_date(dt_util.now())
         self._brightness_offset_pct: float = float(
             self._get_setting(CONF_BRIGHTNESS_OFFSET_PCT, DEFAULT_BRIGHTNESS_OFFSET_PCT)
         )
@@ -197,6 +213,7 @@ class SmartLightingCoordinator(DataUpdateCoordinator[LightingDecision]):
         # Per-light runtime control records
         self._light_records: dict[str, LightControlRecord] = {}
         self._unsub_state_listener: Any = None
+        self._unsub_daily_reset_listener: Any = None
 
         # Cached hourly forecast
         self._cached_forecast: tuple[ForecastPoint, ...] = ()
@@ -252,6 +269,10 @@ class SmartLightingCoordinator(DataUpdateCoordinator[LightingDecision]):
     @property
     def night_mode_enabled(self) -> bool:
         return self._night_mode_enabled
+
+    @property
+    def brightness_level(self) -> int:
+        return self._brightness_level
 
     @property
     def brightness_offset_pct(self) -> float:
@@ -357,6 +378,7 @@ class SmartLightingCoordinator(DataUpdateCoordinator[LightingDecision]):
             night_ramp_minutes=int(
                 self._get_setting(CONF_NIGHT_RAMP_MINUTES, DEFAULT_NIGHT_RAMP_MINUTES)
             ),
+            brightness_level=self._brightness_level,
             brightness_offset_pct=self._brightness_offset_pct,
             color_temp_offset_kelvin=self._color_temp_offset_kelvin,
         )
@@ -379,6 +401,13 @@ class SmartLightingCoordinator(DataUpdateCoordinator[LightingDecision]):
             self._adapt_on_turn_on = bool(stored["adapt_on_turn_on"])
         if "night_mode_enabled" in stored:
             self._night_mode_enabled = bool(stored["night_mode_enabled"])
+        if "brightness_level" in stored:
+            self._brightness_level = max(
+                MIN_BRIGHTNESS_LEVEL,
+                min(MAX_BRIGHTNESS_LEVEL, int(stored["brightness_level"])),
+            )
+        if "last_brightness_level_reset_date" in stored and stored["last_brightness_level_reset_date"]:
+            self._last_brightness_level_reset_date = str(stored["last_brightness_level_reset_date"])
         if "brightness_offset_pct" in stored:
             self._brightness_offset_pct = float(stored["brightness_offset_pct"])
         if "color_temp_offset_kelvin" in stored:
@@ -392,6 +421,7 @@ class SmartLightingCoordinator(DataUpdateCoordinator[LightingDecision]):
             smoothed_sky_clarity=stored.get("smoothed_sky_clarity"),
             last_daylight_factor=float(stored.get("last_daylight_factor", 0.0)),
         )
+        self._maybe_reset_brightness_level_for_3am(dt_util.now())
 
     async def _async_save_persisted_state(self) -> None:
         await self._store.async_save(
@@ -400,6 +430,8 @@ class SmartLightingCoordinator(DataUpdateCoordinator[LightingDecision]):
                 "dry_run": self._dry_run,
                 "adapt_on_turn_on": self._adapt_on_turn_on,
                 "night_mode_enabled": self._night_mode_enabled,
+                "brightness_level": self._brightness_level,
+                "last_brightness_level_reset_date": self._last_brightness_level_reset_date,
                 "brightness_offset_pct": self._brightness_offset_pct,
                 "color_temp_offset_kelvin": self._color_temp_offset_kelvin,
                 "pv_weight_pct": self._pv_weight_pct,
@@ -432,6 +464,13 @@ class SmartLightingCoordinator(DataUpdateCoordinator[LightingDecision]):
         self._night_mode_enabled = bool(enabled)
         await self._async_save_persisted_state()
         await self.async_request_refresh()
+
+    async def async_set_brightness_level(self, level: int) -> None:
+        clamped = max(MIN_BRIGHTNESS_LEVEL, min(MAX_BRIGHTNESS_LEVEL, int(round(level))))
+        self._brightness_level = clamped
+        self._last_brightness_level_reset_date = _reset_boundary_date(dt_util.now())
+        await self._async_save_persisted_state()
+        await self.async_force_apply()
 
     async def async_set_brightness_offset(self, offset_pct: float) -> None:
         self._brightness_offset_pct = max(-30.0, min(30.0, float(offset_pct)))
@@ -490,22 +529,62 @@ class SmartLightingCoordinator(DataUpdateCoordinator[LightingDecision]):
     # ------------------------------------------------------------------
 
     def async_start_listeners(self) -> None:
-        """Subscribe to managed light state changes for instant turn-on adaptation."""
+        """Subscribe to managed light state changes and the daily 03:00 brightness reset."""
         self.async_stop_listeners()
         lights = self.target_lights
-        if not lights:
-            return
-        self._unsub_state_listener = async_track_state_change_event(
+        if lights:
+            self._unsub_state_listener = async_track_state_change_event(
+                self.hass,
+                lights,
+                self._async_handle_light_state_change,
+            )
+        self._unsub_daily_reset_listener = async_track_time_change(
             self.hass,
-            lights,
-            self._async_handle_light_state_change,
+            self._async_handle_daily_3am_reset,
+            hour=BRIGHTNESS_LEVEL_RESET_HOUR,
+            minute=0,
+            second=0,
         )
 
     def async_stop_listeners(self) -> None:
-        """Unsubscribe from managed light state changes."""
+        """Unsubscribe from managed light state changes and scheduled timers."""
         if self._unsub_state_listener is not None:
             self._unsub_state_listener()
             self._unsub_state_listener = None
+        if self._unsub_daily_reset_listener is not None:
+            self._unsub_daily_reset_listener()
+            self._unsub_daily_reset_listener = None
+
+    @callback
+    def _async_handle_daily_3am_reset(self, _now: datetime) -> None:
+        """Reset brightness level multiplier back to 1 every morning at 03:00 local time."""
+        local_now = dt_util.now()
+        if self._maybe_reset_brightness_level_for_3am(local_now):
+            self.hass.async_create_task(self.async_force_apply())
+
+    def _maybe_reset_brightness_level_for_3am(self, now: datetime) -> bool:
+        """Ensure brightness_level resets to 1 once a new 03:00 local day boundary is crossed."""
+        current_boundary = _reset_boundary_date(now)
+        if self._last_brightness_level_reset_date is None:
+            self._last_brightness_level_reset_date = current_boundary
+            return False
+        if current_boundary == self._last_brightness_level_reset_date:
+            return False
+
+        self._last_brightness_level_reset_date = current_boundary
+        if self._brightness_level != DEFAULT_BRIGHTNESS_LEVEL:
+            prev = self._brightness_level
+            self._brightness_level = DEFAULT_BRIGHTNESS_LEVEL
+            self._record_action(
+                f"Daily 03:00 reset: brightness level {prev} -> {DEFAULT_BRIGHTNESS_LEVEL} (1.00x)"
+            )
+            _LOGGER.info(
+                "Smart Weather Lighting daily 03:00 reset: brightness level %s -> %s",
+                prev,
+                DEFAULT_BRIGHTNESS_LEVEL,
+            )
+            return True
+        return False
 
     @callback
     def _async_handle_light_state_change(self, event: Event) -> None:
@@ -588,6 +667,7 @@ class SmartLightingCoordinator(DataUpdateCoordinator[LightingDecision]):
         transition_override: float | None = None,
     ) -> LightingDecision:
         now = dt_util.now()
+        self._maybe_reset_brightness_level_for_3am(now)
         config = self.build_config()
 
         sun_elev, sun_rising = self._read_sun_state()
@@ -911,6 +991,13 @@ class SmartLightingCoordinator(DataUpdateCoordinator[LightingDecision]):
 # ------------------------------------------------------------------
 # Pure helper functions for HA attribute normalization
 # ------------------------------------------------------------------
+
+
+def _reset_boundary_date(now: datetime) -> str:
+    """Return the YYYY-MM-DD date of the most recent 03:00 local boundary."""
+    if now.hour >= BRIGHTNESS_LEVEL_RESET_HOUR:
+        return now.date().isoformat()
+    return (now.date() - timedelta(days=1)).isoformat()
 
 
 def _safe_float(value: Any) -> float | None:

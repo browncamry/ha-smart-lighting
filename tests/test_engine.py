@@ -5,7 +5,10 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from custom_components.smart_lighting.const import LightingPhase
-from custom_components.smart_lighting.engine import SmartLightingEngine
+from custom_components.smart_lighting.engine import (
+    SmartLightingEngine,
+    brightness_level_to_multiplier,
+)
 from custom_components.smart_lighting.models import (
     ForecastPoint,
     LightingConfig,
@@ -376,3 +379,40 @@ def test_live_offsets_shift_target_within_bounds() -> None:
 
     assert offset_dec.target_brightness_pct == base_dec.target_brightness_pct + 15
     assert offset_dec.target_color_temp_kelvin == base_dec.target_color_temp_kelvin - 400
+
+
+def test_brightness_level_multiplier_1_to_5_scales_and_clamps() -> None:
+    assert brightness_level_to_multiplier(1) == 1.0
+    assert brightness_level_to_multiplier(2) == 1.25
+    assert brightness_level_to_multiplier(3) == 1.5
+    assert brightness_level_to_multiplier(4) == 1.75
+    assert brightness_level_to_multiplier(5) == 2.0
+
+    # Sunny midday baseline is 40% brightness
+    snap = LightingSnapshot(
+        now=_midday(),
+        sun_elevation_deg=50.0,
+        pv_power_kw=6.6,
+        weather_condition="sunny",
+    )
+    results = {}
+    for lvl in range(1, 6):
+        dec = SmartLightingEngine().evaluate(snap, LightingConfig(pv_peak_kw=6.6, brightness_level=lvl))
+        results[lvl] = dec.target_brightness_pct
+        assert dec.diagnostics["brightness_level"] == lvl
+
+    assert results == {1: 40, 2: 50, 3: 60, 4: 70, 5: 80}
+
+    # Overcast midday baseline (~95%) with level 5 (2.0x) clamps cleanly at max_brightness_pct (100%)
+    overcast_snap = LightingSnapshot(
+        now=_midday(),
+        sun_elevation_deg=50.0,
+        pv_power_kw=0.2,
+        weather_condition="pouring",
+    )
+    clamped_dec = SmartLightingEngine().evaluate(
+        overcast_snap,
+        LightingConfig(pv_peak_kw=6.6, brightness_level=5, max_brightness_pct=100),
+    )
+    assert clamped_dec.target_brightness_pct == 100
+    assert "level=5 (2.00x)" in clamped_dec.reason
