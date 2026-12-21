@@ -26,7 +26,7 @@ from .models import (
 
 
 def brightness_level_to_multiplier(level: int) -> float:
-    """Map brightness level 1..5 to a gradual multiplier (1.00x..2.00x)."""
+    """Map brightness level 1..10 to a gradual multiplier (1.00x..3.25x)."""
     clamped = int(_clamp(float(level), float(MIN_BRIGHTNESS_LEVEL), float(MAX_BRIGHTNESS_LEVEL)))
     return round(1.0 + (clamped - 1) * BRIGHTNESS_LEVEL_STEP_MULTIPLIER, 2)
 

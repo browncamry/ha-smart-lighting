@@ -381,14 +381,23 @@ def test_live_offsets_shift_target_within_bounds() -> None:
     assert offset_dec.target_color_temp_kelvin == base_dec.target_color_temp_kelvin - 400
 
 
-def test_brightness_level_multiplier_1_to_5_scales_and_clamps() -> None:
-    assert brightness_level_to_multiplier(1) == 1.0
-    assert brightness_level_to_multiplier(2) == 1.25
-    assert brightness_level_to_multiplier(3) == 1.5
-    assert brightness_level_to_multiplier(4) == 1.75
-    assert brightness_level_to_multiplier(5) == 2.0
+def test_brightness_level_multiplier_1_to_10_scales_and_clamps() -> None:
+    expected_multipliers = {
+        1: 1.0,
+        2: 1.25,
+        3: 1.5,
+        4: 1.75,
+        5: 2.0,
+        6: 2.25,
+        7: 2.5,
+        8: 2.75,
+        9: 3.0,
+        10: 3.25,
+    }
+    for lvl, mult in expected_multipliers.items():
+        assert brightness_level_to_multiplier(lvl) == mult
 
-    # Sunny midday baseline is 40% brightness
+    # Sunny midday baseline is 40% brightness (levels 7..10 clamp at 100%)
     snap = LightingSnapshot(
         now=_midday(),
         sun_elevation_deg=50.0,
@@ -396,23 +405,34 @@ def test_brightness_level_multiplier_1_to_5_scales_and_clamps() -> None:
         weather_condition="sunny",
     )
     results = {}
-    for lvl in range(1, 6):
+    for lvl in range(1, 11):
         dec = SmartLightingEngine().evaluate(snap, LightingConfig(pv_peak_kw=6.6, brightness_level=lvl))
         results[lvl] = dec.target_brightness_pct
         assert dec.diagnostics["brightness_level"] == lvl
 
-    assert results == {1: 40, 2: 50, 3: 60, 4: 70, 5: 80}
+    assert results == {
+        1: 40,
+        2: 50,
+        3: 60,
+        4: 70,
+        5: 80,
+        6: 90,
+        7: 100,
+        8: 100,
+        9: 100,
+        10: 100,
+    }
 
-    # Overcast midday baseline (~95%) with level 5 (2.0x) clamps cleanly at max_brightness_pct (100%)
-    overcast_snap = LightingSnapshot(
-        now=_midday(),
-        sun_elevation_deg=50.0,
-        pv_power_kw=0.2,
-        weather_condition="pouring",
+    # Late-night baseline (25%) benefits across all 10 levels (25% -> 81%)
+    night_snap = LightingSnapshot(
+        now=datetime(2026, 6, 16, 1, 30, 0),
+        sun_elevation_deg=-40.0,
+        sun_rising=True,
+        weather_condition="clear-night",
     )
-    clamped_dec = SmartLightingEngine().evaluate(
-        overcast_snap,
-        LightingConfig(pv_peak_kw=6.6, brightness_level=5, max_brightness_pct=100),
+    lvl10_night = SmartLightingEngine().evaluate(
+        night_snap,
+        LightingConfig(night_brightness_pct=25, brightness_level=10, night_mode_enabled=True),
     )
-    assert clamped_dec.target_brightness_pct == 100
-    assert "level=5 (2.00x)" in clamped_dec.reason
+    assert lvl10_night.target_brightness_pct == 81
+    assert "level=10 (3.25x)" in lvl10_night.reason

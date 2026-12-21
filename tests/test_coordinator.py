@@ -401,16 +401,16 @@ async def test_brightness_level_multiplier_and_daily_3am_reset() -> None:
     await coord.async_config_entry_first_refresh()
     coord.async_start_listeners()
 
-    # Evening/night base -> bump brightness level to 4 (1.75x) at 22:30
-    await coord.async_set_brightness_level(4)
-    assert coord.brightness_level == 4
-    assert coord.data.diagnostics["brightness_level"] == 4
-    assert coord.data.diagnostics["brightness_multiplier"] == 1.75
+    # Evening/night base -> bump brightness level to 8 (2.75x) at 22:30
+    await coord.async_set_brightness_level(8)
+    assert coord.brightness_level == 8
+    assert coord.data.diagnostics["brightness_level"] == 8
+    assert coord.data.diagnostics["brightness_multiplier"] == 2.75
 
-    # At 01:30 next morning (still before 03:00) -> MUST stay at level 4
+    # At 01:30 next morning (still before 03:00) -> MUST stay at level 8
     _CURRENT_TIME = datetime(2026, 12, 22, 1, 30, 0)
     await coord.async_request_refresh()
-    assert coord.brightness_level == 4
+    assert coord.brightness_level == 8
 
     # At 03:00:00 -> scheduled 3am listener fires and resets back to 1 (1.0x)
     _CURRENT_TIME = datetime(2026, 12, 22, 3, 0, 0)
