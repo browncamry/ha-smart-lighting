@@ -58,7 +58,7 @@ def _register_services(hass: HomeAssistant) -> None:
 
         async def _handle_force_evaluate(call: ServiceCall) -> None:
             for coordinator in hass.data.get(DOMAIN, {}).values():
-                await coordinator.async_force_apply()
+                await coordinator.async_force_apply(transition_override=0.0, clear_overrides=True)
 
         hass.services.async_register(DOMAIN, SERVICE_FORCE_EVALUATE, _handle_force_evaluate)
 

@@ -402,10 +402,17 @@ async def test_brightness_level_multiplier_and_daily_3am_reset() -> None:
     coord.async_start_listeners()
 
     # Evening/night base -> bump brightness level to 8 (2.75x) at 22:30
+    calls_before = len([c for c in hass.services.calls if c[0] == "light"])
     await coord.async_set_brightness_level(8)
     assert coord.brightness_level == 8
     assert coord.data.diagnostics["brightness_level"] == 8
     assert coord.data.diagnostics["brightness_multiplier"] == 2.75
+
+    # Changing brightness level must apply immediately (transition == 0) without needing Force Apply
+    light_calls = [c for c in hass.services.calls if c[0] == "light"]
+    assert len(light_calls) == calls_before + 1
+    assert light_calls[-1][2]["transition"] == 0
+    assert light_calls[-1][2]["brightness"] == coord.data.target_brightness_255
 
     # At 01:30 next morning (still before 03:00) -> MUST stay at level 8
     _CURRENT_TIME = datetime(2026, 12, 22, 1, 30, 0)
@@ -433,5 +440,63 @@ async def test_brightness_level_multiplier_and_daily_3am_reset() -> None:
     coord_after_reboot = SmartLightingCoordinator(hass, coord.entry)
     await coord_after_reboot.async_load_persisted_state()
     assert coord_after_reboot.brightness_level == 1
+
+    coord.async_stop_listeners()
+
+
+@pytest.mark.asyncio
+async def test_hue_warm_white_in_xy_mode_does_not_false_override_and_force_apply_is_instant() -> None:
+    global _CURRENT_TIME
+    _CURRENT_TIME = datetime(2026, 12, 21, 23, 30, 0)
+
+    hass, coord = _make_hass_and_coordinator(
+        lights=["light.hue_group_1", "light.hue_group_2", "light.hue_off_group"]
+    )
+    hass.states.set("sun.sun", "below_horizon", {"elevation": -25.0, "rising": False})
+    for entity_id in ("light.hue_group_1", "light.hue_group_2"):
+        hass.states.set(
+            entity_id,
+            "on",
+            {
+                "brightness": 120,
+                "color_temp_kelvin": 2700,
+                "supported_color_modes": ["color_temp", "xy"],
+                "color_mode": "color_temp",
+            },
+        )
+    hass.states.set("light.hue_off_group", "off", {})
+
+    await coord.async_config_entry_first_refresh()
+    coord.async_start_listeners()
+
+    # After grace period, Hue group reports our 2100K warm white in xy mode with amber HS (29°, 82%)
+    _CURRENT_TIME += timedelta(seconds=30)
+    hass.states.set(
+        "light.hue_group_1",
+        "on",
+        {
+            "brightness": coord.data.target_brightness_255,
+            "supported_color_modes": ["color_temp", "xy"],
+            "color_mode": "xy",
+            "hs_color": (29.0, 82.0),
+        },
+        fire_event=True,
+    )
+    # MUST NOT falsely pause auto-control for warm white reported in xy mode!
+    assert coord.overridden_lights == []
+
+    # Even if group 2 was manually paused, Force Apply Now clears overrides and applies instantly (transition=0)
+    await coord.async_pause_light("light.hue_group_2")
+    assert coord.overridden_lights == ["light.hue_group_2"]
+
+    hass.services.calls.clear()
+    await coord.async_force_apply(transition_override=0.0, clear_overrides=True)
+
+    assert coord.overridden_lights == []
+    light_calls = [c for c in hass.services.calls if c[0] == "light"]
+    updated_ids = {c[2]["entity_id"] for c in light_calls}
+    assert updated_ids == {"light.hue_group_1", "light.hue_group_2"}
+    assert "light.hue_off_group" not in updated_ids
+    assert all(c[2]["transition"] == 0 for c in light_calls)
 
     coord.async_stop_listeners()

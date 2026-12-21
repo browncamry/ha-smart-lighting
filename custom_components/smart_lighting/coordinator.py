@@ -470,17 +470,17 @@ class SmartLightingCoordinator(DataUpdateCoordinator[LightingDecision]):
         self._brightness_level = clamped
         self._last_brightness_level_reset_date = _reset_boundary_date(dt_util.now())
         await self._async_save_persisted_state()
-        await self.async_force_apply()
+        await self.async_force_apply(transition_override=0.0, clear_overrides=True)
 
     async def async_set_brightness_offset(self, offset_pct: float) -> None:
         self._brightness_offset_pct = max(-30.0, min(30.0, float(offset_pct)))
         await self._async_save_persisted_state()
-        await self.async_force_apply()
+        await self.async_force_apply(transition_override=0.0, clear_overrides=True)
 
     async def async_set_color_temp_offset(self, offset_kelvin: int) -> None:
         self._color_temp_offset_kelvin = max(-1000, min(1000, int(offset_kelvin)))
         await self._async_save_persisted_state()
-        await self.async_force_apply()
+        await self.async_force_apply(transition_override=0.0, clear_overrides=True)
 
     async def async_set_pv_weight(self, weight_pct: float) -> None:
         self._pv_weight_pct = max(0.0, min(100.0, float(weight_pct)))
@@ -516,8 +516,17 @@ class SmartLightingCoordinator(DataUpdateCoordinator[LightingDecision]):
         if self.data is not None:
             self.async_set_updated_data(self.data)
 
-    async def async_force_apply(self, transition_override: float | None = None) -> None:
-        """Force immediate re-evaluation and apply to all active, non-overridden lights."""
+    async def async_force_apply(
+        self,
+        transition_override: float | None = 0.0,
+        *,
+        clear_overrides: bool = False,
+    ) -> None:
+        """Force immediate re-evaluation and apply to all active managed lights."""
+        if clear_overrides:
+            for light_id in self.target_lights:
+                if light_id in self._light_records:
+                    self._light_records[light_id].clear_override()
         decision = await self._async_evaluate_and_dispatch(
             force_commands=True,
             transition_override=transition_override,
@@ -888,7 +897,7 @@ class SmartLightingCoordinator(DataUpdateCoordinator[LightingDecision]):
         actual_brightness = _safe_int(attrs.get("brightness"))
         actual_kelvin = _extract_kelvin(attrs)
         color_mode = str(attrs.get("color_mode")).lower() if attrs.get("color_mode") else None
-        hs_sat = _extract_hs_saturation(attrs)
+        hs_color = _extract_hs_color(attrs)
 
         override_reason: str | None = None
 
@@ -903,11 +912,10 @@ class SmartLightingCoordinator(DataUpdateCoordinator[LightingDecision]):
         elif (
             config.respect_color_scenes
             and rec.last_applied_kelvin is not None
-            and color_mode in _COLOR_SCENE_MODES
-            and hs_sat is not None
-            and hs_sat > 20.0
+            and _is_genuine_color_scene(color_mode, hs_color, rec.last_applied_kelvin)
         ):
-            override_reason = f"manual_color_scene ({color_mode}, sat={hs_sat:.0f}%)"
+            hue, sat = hs_color if hs_color is not None else (0.0, 0.0)
+            override_reason = f"manual_color_scene ({color_mode}, hue={hue:.0f}°, sat={sat:.0f}%)"
         elif (
             rec.last_applied_kelvin is not None
             and actual_kelvin is not None
@@ -948,8 +956,7 @@ class SmartLightingCoordinator(DataUpdateCoordinator[LightingDecision]):
             service_data["brightness"] = cmd.brightness
         if cmd.color_temp_kelvin is not None:
             service_data["color_temp_kelvin"] = cmd.color_temp_kelvin
-        if cmd.transition_seconds > 0:
-            service_data["transition"] = round(cmd.transition_seconds, 1)
+        service_data["transition"] = 0 if cmd.transition_seconds <= 0 else round(cmd.transition_seconds, 1)
 
         if self._dry_run:
             self._record_action(
@@ -972,13 +979,40 @@ class SmartLightingCoordinator(DataUpdateCoordinator[LightingDecision]):
                 "light",
                 "turn_on",
                 service_data,
-                blocking=False,
+                blocking=True,
             )
             self._record_action(
                 f"Updated {cmd.entity_id}: brightness={cmd.brightness}, "
                 f"kelvin={cmd.color_temp_kelvin}, transition={cmd.transition_seconds:.1f}s"
             )
         except Exception as err:  # noqa: BLE001
+            # Some mixed Hue groups reject color_temp_kelvin; retry brightness-only so they still update
+            if cmd.brightness is not None and "color_temp_kelvin" in service_data:
+                fallback_data = {
+                    "entity_id": cmd.entity_id,
+                    "brightness": cmd.brightness,
+                    "transition": service_data["transition"],
+                }
+                try:
+                    await self.hass.services.async_call(
+                        "light",
+                        "turn_on",
+                        fallback_data,
+                        blocking=True,
+                    )
+                    rec.last_applied_kelvin = None
+                    self._record_action(
+                        f"Updated {cmd.entity_id} (brightness fallback): "
+                        f"brightness={cmd.brightness}, transition={cmd.transition_seconds:.1f}s"
+                    )
+                    return
+                except Exception as fallback_err:  # noqa: BLE001
+                    _LOGGER.warning(
+                        "Failed to update light %s (including brightness fallback): %s",
+                        cmd.entity_id,
+                        fallback_err,
+                    )
+                    return
             _LOGGER.warning("Failed to update light %s: %s", cmd.entity_id, err)
 
     def _record_action(self, message: str) -> None:
@@ -1069,8 +1103,45 @@ def _extract_capabilities(attrs: dict[str, Any]) -> tuple[bool, bool]:
     return supports_brightness, supports_color_temp
 
 
-def _extract_hs_saturation(attrs: dict[str, Any]) -> float | None:
+def _extract_hs_color(attrs: dict[str, Any]) -> tuple[float, float] | None:
     hs = attrs.get("hs_color")
     if isinstance(hs, (list, tuple)) and len(hs) >= 2:
-        return _safe_float(hs[1])
+        hue = _safe_float(hs[0])
+        sat = _safe_float(hs[1])
+        if hue is not None and sat is not None:
+            return hue, sat
     return None
+
+
+def _extract_hs_saturation(attrs: dict[str, Any]) -> float | None:
+    hs = _extract_hs_color(attrs)
+    return hs[1] if hs is not None else None
+
+
+def _is_genuine_color_scene(
+    color_mode: str | None,
+    hs_color: tuple[float, float] | None,
+    last_applied_kelvin: int | None,
+) -> bool:
+    """Return True only for genuinely colorful Hue scenes, not warm-white reported in xy mode.
+
+    Hue Room/Zone groups and some Color Ambiance bulbs report color_mode='xy' with
+    amber HS coordinates (hue ~20-45 deg, sat ~65-90%) when displaying warm white
+    (2000K-3200K). Ignoring the white Planckian locus prevents false manual overrides.
+    """
+    if color_mode not in _COLOR_SCENE_MODES or hs_color is None:
+        return False
+
+    hue, sat = hs_color
+    if sat <= 25.0:
+        return False
+
+    # Warm white sits along hue 15..52 deg; expected saturation rises as Kelvin drops
+    if 15.0 <= hue <= 52.0:
+        kelvin = last_applied_kelvin if last_applied_kelvin is not None else 2700
+        # ~92% sat at 1800K down to ~30% sat at 4500K
+        max_white_sat = max(28.0, min(94.0, 92.0 - (kelvin - 1800.0) * 0.023))
+        if sat <= max_white_sat + 8.0:
+            return False
+
+    return True

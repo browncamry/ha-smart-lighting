@@ -34,7 +34,7 @@ BUTTONS: tuple[SmartLightingButtonDescription, ...] = (
         key="force_apply_now",
         name="Force Apply Now",
         icon="mdi:lightbulb-on-outline",
-        press_fn=lambda c: c.async_force_apply(),
+        press_fn=lambda c: c.async_force_apply(transition_override=0.0, clear_overrides=True),
     ),
 )
 
